@@ -1,0 +1,47 @@
+version: '3.7'
+
+services:
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:latest
+    container_name: osrm
+    volumes:
+      - ./data:/data
+    ports:
+      - "5000:5000"
+    command: >
+      sh -c "
+        if [ ! -f /data/brazil-latest.osrm ]; then
+          echo '🗺️ Iniciando processamento do mapa (isso pode levar vários minutos)...' &&
+          osrm-extract -p /opt/car.lua /data/brazil-latest.osm.pbf &&
+          osrm-partition /data/brazil-latest.osrm &&
+          osrm-customize /data/brazil-latest.osrm &&
+          echo '✅ Processamento concluído!';
+        else
+          echo '✅ Arquivos OSRM já processados, pulando processamento.';
+        fi &&
+        echo '🚀 Iniciando servidor OSRM...' &&
+        osrm-routed --algorithm mld /data/brazil-latest.osrm
+      "
+    restart: unless-stopped
+    networks:
+      - osrm_net
+
+  nominatim:
+    image: mediagis/nominatim:5.1
+    container_name: nominatim
+    volumes:
+      - ./data:/data
+      - ./data/nominatim-db-volume:/var/lib/postgresql/11/main
+    ports:
+      - "8080:8080"
+    environment:
+      - PBF_PATH=/data/brazil-latest.osm.pbf
+      - NOMINATIM_CONFIG_CONSTANTS_memory_limit=24000
+      - NOMINATIM_CONFIG_CONSTANTS_number_processors=4
+    restart: unless-stopped
+    networks:
+      - osrm_net
+
+networks:
+  osrm_net:
+    driver: bridge
